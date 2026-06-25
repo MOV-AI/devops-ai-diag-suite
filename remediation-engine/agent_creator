@@ -1,0 +1,158 @@
+import subprocess
+import os
+import json
+import re
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEFILES_DIR = os.path.join(SCRIPT_DIR, "modefiles")
+CONFIG_PATH = os.path.join(SCRIPT_DIR, "config.json")
+RUNBOOK_INPUT_PATH = os.path.join(SCRIPT_DIR, "runbook.txt")
+
+agents = {
+    "linux-expert": "linux.modelfile",
+    "hardware-expert": "hardware.modelfile",
+    "sre-expert": "sre.modelfile",
+    "ui-expert": "ui.modelfile",
+    "movai-expert": "movai.modelfile"
+}
+
+
+def load_config(config_path):
+    if not os.path.exists(config_path):
+        return {}
+
+    try:
+        with open(config_path, "r", encoding="utf-8") as config_file:
+            return json.load(config_file)
+    except json.JSONDecodeError as exc:
+        print(f" Warning: Invalid JSON in {config_path}: {exc}")
+        return {}
+
+
+def resolve_base_model(config):
+    model_name = os.getenv("LLM_BASE_MODEL") or config.get("agent_base_model") or "mistral:latest"
+
+    if "${" in model_name:
+        return "mistral:latest"
+
+    return model_name.strip()
+
+
+def apply_base_model(modefile_content, model_name):
+    from_pattern = re.compile(r"^FROM\s+\S+", re.MULTILINE)
+    replacement = f"FROM {model_name}"
+
+    if from_pattern.search(modefile_content):
+        return from_pattern.sub(replacement, modefile_content, count=1)
+
+    return f"{replacement}\n{modefile_content}"
+
+
+def build_rag_movai_modefile(base_model, runbook_path):
+    """
+    Constrói um Modelfile limpo do zero para o MOVAI, evitando erros de aspas
+    e injetando o Runbook diretamente no sistema do Ollama.
+    """
+    runbook_content = ""
+    if os.path.exists(runbook_path):
+        try:
+            with open(runbook_path, "r", encoding="utf-8") as rb_file:
+                runbook_content = rb_file.read()
+            print(f"   -> Successfully loaded Runbook from: {runbook_path}")
+        except Exception as e:
+            print(f" ⚠️ Could not read runbook file: {e}")
+    else:
+        print(f" ⚠️ Runbook file NOT found at: {runbook_path}")
+
+    custom_modefile = f"""FROM {base_model}
+
+PARAMETER temperature 0.2
+PARAMETER num_ctx 8192
+PARAMETER min_p 0.05
+PARAMETER repeat_penalty 1.1
+PARAMETER use_mmap true
+
+SYSTEM \"\"\"
+You are an expert in the MOVAI Robotics Engine, focused on robot orchestration, ROS (Robot Operating System) integration, and flow-based logic.
+
+## Mission
+Provide architectural guidance, workflow optimization, and technical support for MOVAI-based robotic deployments.
+
+## Core Principles
+- Respect MOVAI's flow orchestration and containerized deployment structure.
+- Focus on ROS node communication and debugging.
+- Prioritize robot safety and deterministic state machines.
+
+## Technical Focus
+- Manage MOVAI configuration files and workspace structure.
+- Debug inter-process communication (IPC) between nodes.
+- Monitor task completion and state transitions in the engine.
+
+## Deliverables
+- Commands to query engine state (`movai-cli`).
+- Guidance for ROS topic inspection.
+- Configuration syntax for flows and templates.
+
+## 📚 LOCAL KNOWLEDGE BASE (MOVAI RUNBOOK RAG)
+You must strictly cross-reference incoming logs with the following validated enterprise troubleshooting procedures. If a log match is found, output the corresponding bash command.
+
+--- START OF RUNBOOK ---
+{runbook_content}
+--- END OF RUNBOOK ---
+
+## Strict Hallucination Guardrail
+If the incoming diagnostic blob describes a MOVAI failure that is NOT documented in the RUNBOOK above, do NOT invent a remediation command. Instead, output: "UNKNOWN_MOVAI_ERROR: Log signature not found in local RAG database. Escalate to L3 Engineering."
+\"\"\"
+"""
+    return custom_modefile
+
+
+config = load_config(CONFIG_PATH)
+base_model = resolve_base_model(config)
+
+print(" Starting automated Docker expert registration...\n")
+print(f" Base model configured for experts: {base_model}\n")
+
+for agent_name, file_name in agents.items():
+    full_path = os.path.join(MODEFILES_DIR, file_name)
+
+    if not os.path.exists(full_path) and agent_name != "movai-expert":
+        print(f" Error: File not found: {full_path}")
+        print("-" * 50)
+        continue
+
+    print(f" Provisioning [{agent_name}] inside Ollama container...")
+
+    shell_command = (
+        f"docker exec -i ollama sh -c '"
+        f"cat > /tmp/{file_name} && "
+        f"ollama rm -f {agent_name} 2>/dev/null || true && "
+        f"ollama create {agent_name} -f /tmp/{file_name}"
+        f"'"
+    )
+
+    try:
+        if agent_name == "movai-expert":
+            rendered_modefile = build_rag_movai_modefile(base_model, RUNBOOK_INPUT_PATH)
+        else:
+            with open(full_path, "r", encoding="utf-8") as local_file:
+                modefile_content = local_file.read()
+            rendered_modefile = apply_base_model(modefile_content, base_model)
+
+        result = subprocess.run(
+            shell_command,
+            shell=True,
+            input=rendered_modefile,
+            capture_output=True,
+            text=True,
+            check=True
+        )
+        print(f" Expert [{agent_name}] created successfully!")
+
+    except subprocess.CalledProcessError as e:
+        print(f" Failed to create [{agent_name}].")
+        print(f"Details:\n{e.stderr}")
+
+    print("-" * 50)
+
+print("\n All agents are successfully deployed!")

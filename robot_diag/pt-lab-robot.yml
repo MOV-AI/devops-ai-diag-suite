@@ -1,0 +1,29 @@
+---
+# This is a template inventory file for The Fleet Pre-Flight Diagnostic Suite.
+# Replace placeholder values with your actual infrastructure details.
+# For production use, encrypt this file with: ansible-vault encrypt hosts.yml
+
+fleet:
+  children:
+    managers:
+      hosts:
+          manager:
+              ansible_host: "{{ manager_host }}"  # Replace with your manager IP or hostname
+      vars:
+          ansible_user: "{{ manager_user }}"      # Replace with your manager service account
+          # Use ansible-vault for these credentials in production
+          ansible_ssh_pass: "{{ manager_password }}"
+          ansible_become_pass: "{{ manager_become_password }}"
+    workers:
+      hosts:
+          # Update these entries with your actual robot hostnames/IPs
+          robot-worker-1:
+              ansible_host: "{{ worker_1_host }}"
+          robot-worker-2:
+              ansible_host: "{{ worker_2_host }}"
+
+      vars:
+          ansible_user: "{{ worker_user }}"           # Replace with your robot service account
+          ansible_ssh_pass: "{{ worker_password }}"
+          # For production, use SSH keys via ssh-agent instead of passwords
+          # ansible_ssh_private_key_file: ~/.ssh/deployment_key

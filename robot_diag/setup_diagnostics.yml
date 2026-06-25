@@ -1,0 +1,79 @@
+---
+- name: Fleet Pre-Flight Diagnostic
+  hosts: workers
+  gather_facts: yes
+  vars:
+    temp_dir: /tmp/diag_test
+    manager_ip: "{{ fleet_manager_host | default('manager.example.com') }}"
+    # Override with: ansible-playbook -e "fleet_manager_host=your-manager-ip" ...
+
+  tasks:
+    - name: Ensure diagnostic temporary directory exists
+      file:
+        path: "{{ temp_dir }}"
+        state: directory
+
+    - name: Display Manager IP
+      debug:
+        msg: "Using Fleet Manager IP: {{ manager_ip }}"
+
+    - name: Running Health Check Script
+      script: "check_robot.py --manager-ip {{ manager_ip }}"
+      args:
+        executable: python3 -u
+      become: yes
+      become_method: sudo
+      register: diag_raw
+      ignore_errors: yes
+
+    - name: Parse JSON Output
+      set_fact:
+        report: "{{ diag_raw.stdout | regex_search('(?s)\\{.*\\}') | from_json }}"
+      when: diag_raw.stdout is defined and diag_raw.stdout != ""
+
+    - name: Full Diagnostic Data (Raw JSON)
+      debug:
+        var: report
+        verbosity: 0
+      when: report is defined
+
+    - name: Robot Diagnostic Summary
+      debug:
+        msg:
+          - "================ HARD FAILURE MONITORING ================"
+          - "HOST: {{ report.Host | default(inventory_hostname) }}"
+          - "STATUS: {{ report.General_Status | default('UNKNOWN') }}"
+          - "----------------------------------------------------------"
+          - "STORAGE: Disk Usage: {{ report.Robot_Metrics.Resources.Disk | default('N/A') }}"
+          - "NETWORK: Connectivity: {{ report.Robot_Metrics.Network_Connectivity.Cloud_Connectivity.Status | default('N/A') }}"
+          - "SERVICES: Docker: {{ report.Robot_Metrics.System_State_Precision.Critical_Services.docker.Status | default('N/A') }} | Movai: {{ report.Robot_Metrics.System_State_Precision.Critical_Services['movai-service'].Status | default('N/A') }}"
+          - "RESOURCES: Load1: {{ report.Robot_Metrics.Resources.CPU_Load['1min'] | default('N/A') }} | RAM: {{ report.Robot_Metrics.Resources.Memory | default('N/A') }}"
+          - "---------------- SCRIPT OVERHEAD ----------------"
+          - "EXECUTION TIME: {{ report.Script_Usage.Execution_Time_Sec | default('N/A') }}s"
+          - "RAM USED: {{ report.Script_Usage.RAM_Used_Mb | default('N/A') }} MB"
+          - "=========================================================="
+      when: report is defined
+
+    - name: Display Ansible Automation Overhead
+      debug:
+        msg: "HOST: {{ inventory_hostname }} | CPU: {{ (ansible_overhead_raw.stdout | from_json).ansible_cpu_pct | default('0.0') }}% | RAM: {{ (ansible_overhead_raw.stdout | from_json).ansible_ram_mb | default('0.0') }} MB"
+      when: ansible_overhead_raw.stdout is defined and ansible_overhead_raw.stdout != ""
+
+    - name: Save report locally on worker
+      copy:
+        content: "{{ report | to_nice_json }}"
+        dest: "{{ temp_dir }}/{{ inventory_hostname }}.json"
+      when: report is defined
+
+    - name: Fetch files back to control node
+      fetch:
+        src: "{{ temp_dir }}/{{ inventory_hostname }}.json"
+        dest: "./diagnostics/"
+        flat: yes
+      when: report is defined
+
+    - name: Report Final Failure
+      fail:
+        msg: "Robot {{ inventory_hostname }} is UNHEALTHY (Status: {{ report.General_Status }})!"
+      when: report is not defined or report.General_Status == 'CRITICAL'
+      ignore_errors: yes

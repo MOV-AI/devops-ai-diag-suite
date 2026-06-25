@@ -1,0 +1,95 @@
+# Virtual environments
+venv/
+ansible-venv/
+env/
+.venv/
+ENV/
+
+# Environment variables and secrets
+.env
+.env.local
+.env.*.local
+.env.prod
+remediation-engine/.env
+remediation-engine/.env.local
+
+# Ansible and inventory files
+hosts.ini
+hosts.local.ini
+hosts.yml
+hosts.local.yml
+pt-lab-robot.local.yml
+inventory.ini
+inventory.local.ini
+inventory/*.yml
+!inventory/example.yml
+
+# SSH keys and credentials
+*.pem
+*.key
+*.pub
+!*.pub.example
+.ssh/
+~/.ssh/
+
+# Ansible vault and encrypted files
+*.vault
+*.vault.yml
+.ansible_vault_pass
+
+# Logs with sensitive data
+logs/
+*.log
+*.log.*
+
+# Diagnostic outputs (real data should never be in git)
+diagnostics/
+robot_diag/diagnostics/
+remediation-engine/diagnostics/
+*.json
+!examples/
+!inventory/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.sublime-project
+*.sublime-workspace
+
+# Python cache and distributions
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Ansible
+*.retry
+.ansible_cache/
+
+# Temporary files
+.tmp/
+temp/
+tmp/
+*.tmp
+
+# OS specific
+.AppleDouble
+.LSOverride
+Thumbs.db
+
+# Local test files
+test.local.json
+output.local.json
+
+# Development tools
+.coverage
+htmlcov/
+.pytest_cache/

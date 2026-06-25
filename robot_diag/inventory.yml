@@ -1,0 +1,18 @@
+fleet:
+    children:
+        managers:
+          hosts:
+            manager:
+              ansible_host: 10.10.1.44
+          vars:
+            ansible_user: junk
+            ansible_become: true
+            ansible_become_method: sudo
+            ansible_become_password: junkbot
+        workers:
+          hosts:
+            robot-1:
+              ansible_host: 10.10.25.49
+          vars:
+            ansible_user: movai
+            ansible_become_password: pwd.mov.ai
